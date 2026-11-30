@@ -33,6 +33,10 @@ process BASES2FASTQ {
     script:
     def args = task.ext.args ?: ''
     def manifest = run_manifest ? "--run-manifest ${run_manifest}" : ''
+    // Two would leave it to bases2fastq which one wins.
+    if ( manifest && args =~ /(^|\s)--run-manifest(\s|=|$)/ ) {
+        error "BASES2FASTQ: --run_manifest is set and ext.args also passes --run-manifest (${args}). Drop one of them."
+    }
     // --skip-multi-qc: bases2fastq otherwise runs its own bundled MultiQC
     // (1.31), which duplicates BATCH_REPORT and crashed on a real run.
     """

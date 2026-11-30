@@ -190,7 +190,9 @@ def main():
             parser.error("--run-manifest takes exactly one run folder")
         if not args.run_manifest.is_file():
             parser.error(f"--run-manifest {args.run_manifest}: no such file")
-        manifests = [(args.run_manifest, Path(args.inputs[0]))]
+        # resolve(): in the pipeline the sheet is staged as run_manifest/<name>,
+        # a link to the user's file; the RunManifest column names that file.
+        manifests = [(args.run_manifest.resolve(), Path(args.inputs[0]))]
     else:
         manifests = [(m, m.parent) for m in resolve_inputs(args.inputs)]
     if not manifests:

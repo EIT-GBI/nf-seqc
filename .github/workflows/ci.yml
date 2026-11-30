@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           nextflow run . -profile test_aviti -stub-run --outdir results_manifest -w work_manifest \
-            --run_manifest assets/test/aviti_run_manifest.csv > manifest.log
+            --run_manifest assets/test/aviti_run_manifest.csv > manifest.log 2>&1 || { cat manifest.log; exit 1; }
           grep -q 'demultiplexing with .*aviti_run_manifest.csv' manifest.log || { echo "::error::--run_manifest not reported"; cat manifest.log; exit 1; }
           n=$(find work_manifest -path '*/run_manifest/aviti_run_manifest.csv' | wc -l)
           [ "$n" -eq 2 ] || { echo "::error::--run_manifest staged into $n task(s), not 2"; exit 1; }

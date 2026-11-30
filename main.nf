@@ -281,7 +281,10 @@ workflow {
             : outcome && outcome != 'OutcomeCompleted' ? [ "RunUploaded.json with outcome OutcomeCompleted (it says ${outcome})".toString() ]
             : []
         requireRunComplete( run_id, missing, flag( params.allow_incomplete ) )
-        if ( run_manifest && !( run_manifest.isFile() && run_manifest.text =~ /(?im)^\s*\[SAMPLES\]/ ) ) {
+        if ( run_manifest && !run_manifest.isFile() ) {
+            error "--run_manifest ${run_manifest} is not a file. Pass the corrected RunManifest.csv itself."
+        }
+        if ( run_manifest && !( run_manifest.text =~ /(?im)^\s*\[SAMPLES\]/ ) ) {
             error "--run_manifest ${run_manifest} is not an Element run manifest: it has no [SAMPLES] section."
         }
         if ( run_manifest ) {
@@ -328,12 +331,12 @@ workflow {
     }
     // Not in the chain above: on another platform it would skip that
     // platform's checks.
-    // An error, not a warning: whoever passed it meant to correct the samples.
-    if ( platform != 'aviti' && run_manifest ) {
-        error "--run_manifest is for AVITI runs; run ${run_id} looks like ${platform}."
-    }
     if ( platform != 'illumina' && params.illumina_analysis != null ) {
         log.warn "--illumina_analysis is for Illumina runs; ignored on a ${platform} run."
+    }
+    // Likewise, but an error, not a warning: whoever passed it meant to correct the samples.
+    if ( platform != 'aviti' && run_manifest ) {
+        error "--run_manifest is for AVITI runs; run ${run_id} looks like ${platform}."
     }
 
     claimOutput( workflow.outputDir, workflow.sessionId.toString(), workflow.resume, flag( params.overwrite ), by_name )
