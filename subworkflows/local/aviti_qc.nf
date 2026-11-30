@@ -190,13 +190,14 @@ workflow AVITI_QC {
 
     take:
     ch_run               // channel: [ val(meta), path(run_dir) ]
+    run_manifest         // path or null: --run_manifest, a corrected RunManifest.csv
     include_undetermined // boolean: --include_undetermined
     max_undetermined     // number: --max_undetermined, % of reads Unassigned
 
     main:
     ch_versions = channel.empty()
 
-    BASES2FASTQ( ch_run )
+    BASES2FASTQ( ch_run, run_manifest ?: [] )
 
     // bases2fastq writes Samples/<project>/<sample>/<sample>_R{1,2}.fastq.gz.
     ch_pairs = BASES2FASTQ.out.fastq.flatMap { meta, fastqs ->

@@ -162,6 +162,24 @@ jobs:
           fi
           [ "$fail" = 0 ] || { find "$out" | sort; exit 1; }
 
+      # --run_manifest: the corrected sheet is staged into both tasks that
+      # read samples (BASES2FASTQ, SAMPLE_METADATA), and refused on a run
+      # that is not AVITI. -stub runs neither tool, so this checks the wiring.
+      - name: Stub run with --run_manifest
+        if: matrix.profile == 'test_aviti'
+        run: |
+          set -euo pipefail
+          nextflow run . -profile test_aviti -stub-run --outdir results_manifest -w work_manifest \
+            --run_manifest assets/test/aviti_run_manifest.csv > manifest.log
+          grep -q 'demultiplexing with .*aviti_run_manifest.csv' manifest.log || { echo "::error::--run_manifest not reported"; cat manifest.log; exit 1; }
+          n=$(find work_manifest -path '*/run_manifest/aviti_run_manifest.csv' | wc -l)
+          [ "$n" -eq 2 ] || { echo "::error::--run_manifest staged into $n task(s), not 2"; exit 1; }
+          if nextflow run . -profile test -stub-run --outdir results_manifest_illumina \
+               --run_manifest assets/test/aviti_run_manifest.csv > refused.log 2>&1; then
+            echo "::error::--run_manifest was accepted on an Illumina run"; exit 1
+          fi
+          grep -q 'run_manifest is for AVITI runs' refused.log || { echo "::error::Illumina run failed, but not on --run_manifest"; cat refused.log; exit 1; }
+
       # No --outdir here: it would win over the path built from
       # <publish_root>/<instrument>/<YYYY>/<run>, which is what this job tests.
       - name: Stub run (mirrored publish path)
