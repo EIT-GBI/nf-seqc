@@ -10,6 +10,11 @@ process BASES2FASTQ {
 
     input:
     tuple val(meta), path(run_dir)
+    // Optional ([] for none): a RunManifest.csv to use instead of the run
+    // folder's. Staged in its own folder: under its usual name beside the
+    // outputs, it would clash with the RunManifest.csv bases2fastq writes, and
+    // Nextflow leaves files named like an input out of the outputs.
+    path(run_manifest, stageAs: 'run_manifest/*')
 
     output:
     tuple val(meta), path("*.fastq.gz"), emit: fastq
@@ -27,11 +32,17 @@ process BASES2FASTQ {
 
     script:
     def args = task.ext.args ?: ''
+    def manifest = run_manifest ? "--run-manifest ${run_manifest}" : ''
+    // Two would leave it to bases2fastq which one wins.
+    if ( manifest && args =~ /(^|\s)--run-manifest(\s|=|$)/ ) {
+        error "BASES2FASTQ: --run_manifest is set and ext.args also passes --run-manifest (${args}). Drop one of them."
+    }
     // --skip-multi-qc: bases2fastq otherwise runs its own bundled MultiQC
     // (1.31), which duplicates BATCH_REPORT and crashed on a real run.
     """
     bases2fastq \\
         ${args} \\
+        ${manifest} \\
         --skip-multi-qc \\
         --num-threads ${task.cpus} \\
         ${run_dir} \\

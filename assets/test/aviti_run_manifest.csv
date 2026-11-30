@@ -1,0 +1,10 @@
+[SETTINGS],,,
+SettingName,Value,Lane,
+R1AdapterTrim,FALSE,1+2,
+R2AdapterTrim,FALSE,1+2,
+[SAMPLES],,,
+SampleName,Index1,Index2,Lane
+# Fixture for --run_manifest (a corrected sample sheet). Kept outside aviti_run/,
+# which has no RunManifest.csv of its own.,,,
+PhiX,ATGTCGCT,CTAGCTCG,1+2
+SAMPLE1,TAAGGCGA,TAGATCGC,1+2

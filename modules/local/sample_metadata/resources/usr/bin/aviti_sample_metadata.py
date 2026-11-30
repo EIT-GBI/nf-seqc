@@ -10,6 +10,10 @@ starting with # are comments), run-level columns from RunParameters.json.
 A sample listed with several index pairs (e.g. PhiX, four pairs) gives one
 row per pair, as in the manifest.
 
+--run-manifest FILE reads the samples from FILE instead of the run folder's
+RunManifest.csv (a corrected sheet, as given to bases2fastq --run-manifest);
+the run-level columns still come from the run folder. One run folder only.
+
 FilterMask is included because some runs set their own (e.g. R1-only), which
 changes what bases2fastq filters on and makes runs not directly comparable.
 
@@ -120,14 +124,14 @@ def run_parameters(run_dir: Path) -> dict[str, str]:
     return run
 
 
-def extract_samples(manifest: Path) -> list[dict[str, str]]:
+def extract_samples(manifest: Path, run_dir: Path | None = None) -> list[dict[str, str]]:
     sections = read_sections(manifest)
     table = sections.get("SAMPLES")
     if not table:
         raise ValueError("no [SAMPLES] section")
 
     header = table[0]
-    run = run_parameters(manifest.parent)
+    run = run_parameters(run_dir or manifest.parent)
     rows = []
     for values in table[1:]:
         sample = dict(zip(header, values + [""] * (len(header) - len(values))))
@@ -174,16 +178,30 @@ def main():
     )
     parser.add_argument("inputs", nargs="+", help="Run folders, RunManifest.csv files, and/or glob patterns")
     parser.add_argument("-o", "--output", default="aviti_samples_combined.csv", help="Combined output CSV")
+    parser.add_argument(
+        "--run-manifest",
+        type=Path,
+        help="RunManifest.csv to read the samples from instead of the run folder's (one run folder only)",
+    )
     args = parser.parse_args()
 
-    manifests = resolve_inputs(args.inputs)
+    if args.run_manifest:
+        if len(args.inputs) != 1 or not Path(args.inputs[0]).is_dir():
+            parser.error("--run-manifest takes exactly one run folder")
+        if not args.run_manifest.is_file():
+            parser.error(f"--run-manifest {args.run_manifest}: no such file")
+        # resolve(): in the pipeline the sheet is staged as run_manifest/<name>,
+        # a link to the user's file; the RunManifest column names that file.
+        manifests = [(args.run_manifest.resolve(), Path(args.inputs[0]))]
+    else:
+        manifests = [(m, m.parent) for m in resolve_inputs(args.inputs)]
     if not manifests:
         raise SystemExit("No RunManifest.csv files found.")
 
     rows, failures = [], 0
-    for manifest in manifests:
+    for manifest, run_dir in manifests:
         try:
-            samples = extract_samples(manifest)
+            samples = extract_samples(manifest, run_dir)
             rows.extend(samples)
             print(f"{manifest}: {len(samples)} sample row(s)")
         except (OSError, ValueError, csv.Error, UnicodeDecodeError) as exc:

@@ -24,6 +24,11 @@ python3 resources/usr/bin/nanopore_sample_metadata.py <experiment_dir> -o nanopo
 python3 resources/usr/bin/pacbio_sample_metadata.py  <revio_run_dir> -o revio.csv
 ```
 
+`aviti_sample_metadata.py --run-manifest <corrected.csv> <run_folder>` reads the
+samples from a corrected sheet instead of the run folder's `RunManifest.csv`
+(one run folder only; run-level columns still come from `RunParameters.json`).
+The pipeline passes it when given `--run_manifest`.
+
 Platform notes:
 
 - **PacBio.** A Revio `metadata/` folder also holds

@@ -28,6 +28,9 @@ process SAMPLE_METADATA {
 
     input:
     tuple val(meta), path(run_dir)
+    // AVITI: a corrected RunManifest.csv (--run_manifest) read instead of the
+    // run folder's; [] for none. Staged apart, as in BASES2FASTQ.
+    path(run_manifest, stageAs: 'run_manifest/*')
 
     output:
     tuple val(meta), path("${meta.run}_samplesheet.csv"), emit: samplesheet
@@ -37,9 +40,10 @@ process SAMPLE_METADATA {
     def out = sampleMetadataQuote( "${meta.run}_samplesheet.csv" )
     // Illumina: the sample sheet of the analysis the rest of the QC reads
     def analysis = meta.analysis ? "--analysis ${sampleMetadataQuote( meta.analysis )}" : ''
+    def manifest = run_manifest ? "--run-manifest ${sampleMetadataQuote( run_manifest )}" : ''
     """
     status=0
-    ${meta.platform}_sample_metadata.py ${sampleMetadataQuote( run_dir )} ${analysis} -o ${out} 2> extract.err || status=\$?
+    ${meta.platform}_sample_metadata.py ${sampleMetadataQuote( run_dir )} ${analysis} ${manifest} -o ${out} 2> extract.err || status=\$?
     cat extract.err >&2
     if [ "\$status" -ne 0 ]; then
         if grep -qE '^No .*(found|extracted)' extract.err; then

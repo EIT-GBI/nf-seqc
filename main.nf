@@ -242,6 +242,7 @@ workflow {
     def fastq_dir = params.fastq_dir ? file( params.fastq_dir, checkIfExists: true ) : null
     def pod5_dir  = params.pod5_dir  ? file( params.pod5_dir,  checkIfExists: true ) : null
     def bam_dir   = params.bam_dir   ? file( params.bam_dir,   checkIfExists: true ) : null
+    def run_manifest = params.run_manifest ? file( params.run_manifest, checkIfExists: true ) : null
     def multiqc_config = params.multiqc_config ? file( params.multiqc_config, checkIfExists: true ) : null
     // Likewise a number: "2" compares with a BigDecimal without error, and
     // always false
@@ -280,6 +281,15 @@ workflow {
             : outcome && outcome != 'OutcomeCompleted' ? [ "RunUploaded.json with outcome OutcomeCompleted (it says ${outcome})".toString() ]
             : []
         requireRunComplete( run_id, missing, flag( params.allow_incomplete ) )
+        if ( run_manifest && !run_manifest.isFile() ) {
+            error "--run_manifest ${run_manifest} is not a file. Pass the corrected RunManifest.csv itself."
+        }
+        if ( run_manifest && !( run_manifest.text =~ /(?im)^\s*\[SAMPLES\]/ ) ) {
+            error "--run_manifest ${run_manifest} is not an Element run manifest: it has no [SAMPLES] section."
+        }
+        if ( run_manifest ) {
+            log.info "nf-seqc: demultiplexing with ${run_manifest}, not the run folder's RunManifest.csv"
+        }
     }
     else if ( platform == 'nanopore' ) {
         // Acquisitions found where the POD5 are (--pod5_dir or the run
@@ -324,6 +334,10 @@ workflow {
     if ( platform != 'illumina' && params.illumina_analysis != null ) {
         log.warn "--illumina_analysis is for Illumina runs; ignored on a ${platform} run."
     }
+    // Likewise, but an error, not a warning: whoever passed it meant to correct the samples.
+    if ( platform != 'aviti' && run_manifest ) {
+        error "--run_manifest is for AVITI runs; run ${run_id} looks like ${platform}."
+    }
 
     claimOutput( workflow.outputDir, workflow.sessionId.toString(), workflow.resume, flag( params.overwrite ), by_name )
     log.info "nf-seqc: publishing to ${workflow.outputDir}"
@@ -352,7 +366,7 @@ workflow {
         ch_versions = ILLUMINA_QC.out.versions
     }
     else if ( platform == 'aviti' ) {
-        AVITI_QC( ch_run, flag( params.include_undetermined ), max_undetermined )
+        AVITI_QC( ch_run, run_manifest, flag( params.include_undetermined ), max_undetermined )
         ch_reads    = AVITI_QC.out.reads
         ch_reports  = AVITI_QC.out.report
         ch_files    = AVITI_QC.out.files
@@ -416,8 +430,9 @@ workflow {
     ch_versions = ch_versions.mix( BAM_CHECK.out.versions_samtools )
 
     // The run's sample sheet for scientists: one row per sample, as the
-    // platform's extractor reads it from the run folder.
-    SAMPLE_METADATA( ch_run )
+    // platform's extractor reads it from the run folder (AVITI: from
+    // --run_manifest when given, the samples bases2fastq split the reads by).
+    SAMPLE_METADATA( ch_run, run_manifest ?: [] )
     ch_versions = ch_versions.mix( SAMPLE_METADATA.out.versions_python )
 
     BATCH_REPORT( ch_qc, ch_versions, channel.value(run_id), multiqc_config )
