@@ -125,6 +125,16 @@ image, pull it once in a job of its own, e.g. `-c 2 --mem 24G` (it peaked at
 `APPTAINER_TMPDIR` on Lustre, then move the file into the cache under the name
 Nextflow expects (`ghcr.io-eit-gbi-nf-mod-dorado-<tag>.img`).
 
+Containers run with `--contain` (a private `/dev/shm`, see
+EIT-GBI/nf-seqc#10), so they see only `/tmp`, `/var/tmp` and the folders
+Nextflow binds for each task's inputs and work folder. A staged input that is
+a symlink into another tree, such as POD5 staged on scratch and linked back to
+the prep zone, is a dead link inside the container unless that tree is bound
+too. `-profile cluster` binds `/mnt/instrument-prep-zone` and
+`/mnt/.alluxio-shared` for that; change the list with `--container_binds`
+(below) rather than by setting `apptainer.runOptions` in a `-c` config, which
+would replace `--contain` and the `/tmp` binds.
+
 A bare `-resume` picks up the **most recent** run launched from that directory,
 whatever run it was. If you have launched another run from the same clone
 since, it silently re-runs everything, and for an AVITI run whose data has
@@ -228,6 +238,7 @@ from a partial run are misleading. Override with `--allow_incomplete`.
 | `--pacbio_max_p2` | `5` | PacBio: flag a SMRT Cell as `high P2` (over-loaded) above this % of P2 ZMWs |
 | `--basecall.model` | baked-in `sup@v5.0.0` | dorado model path inside the container |
 | `--basecall.modified_bases` | `null` | e.g. `5mCG_5hmCG`, `6mA` or `4mC_5mC` (the models in the dorado image) to emit MM/ML tags. Off by default, so delivered BAMs carry **no** modification calls unless asked: an m6A assay such as DiMeLo-seq needs `6mA`. The BAM check columns in General Statistics show what the reads carry, and the log warns when calls were requested but are missing |
+| `--container_binds` | `-profile cluster`: `/mnt/instrument-prep-zone,/mnt/.alluxio-shared`; else none | host folders bound into every Apptainer/Singularity container (comma-separated), after the fixed `--contain -B /tmp -B /var/tmp`. Needed when staged inputs are symlinks into a folder the task does not otherwise see. Each folder must exist on every compute node, or Apptainer refuses to start. `--container_binds false` binds none |
 | `--multiqc_config` | — | extra MultiQC config, applied on top of `assets/multiqc_config.yml` (report order, and hides bases2fastq plots FastQC already shows) |
 
 ## Layout
