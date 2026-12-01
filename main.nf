@@ -213,6 +213,18 @@ workflow {
         error "No run given. Use --instrument <brand>_<model>_<machine_ID> --run <run folder>, or --input <run_dir> (one pipeline run = one sequencing run)."
     }
 
+    // --container_binds becomes -B options pasted unquoted into each task's
+    // command, and only Apptainer/Singularity read it.
+    if ( params.container_binds instanceof CharSequence ) {
+        def spaced = params.container_binds.tokenize(',').collect { p -> p.trim() }.findAll { p -> p =~ /\s/ }
+        if ( spaced ) {
+            error "--container_binds cannot hold a path with a space: ${spaced.join(', ')}."
+        }
+        if ( params.container_binds.trim() && !( workflow.containerEngine in ['apptainer', 'singularity'] ) ) {
+            log.warn "--container_binds is ignored: it applies to Apptainer/Singularity only, and this run uses ${workflow.containerEngine ?: 'no container engine'}."
+        }
+    }
+
     def run_dir = by_name
         ? resolveRun( params.instrument, params.run, params.prep_root, params.run_matches )
         : file( params.input, checkIfExists: true )
