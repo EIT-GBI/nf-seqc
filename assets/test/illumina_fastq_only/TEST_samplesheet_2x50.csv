@@ -1,0 +1,15 @@
+[Header],,
+FileFormatVersion,2,
+RunName,TEST_FASTQ_ONLY,
+InstrumentPlatform,NextSeq1k2k,
+[Reads],,
+Read1Cycles,51,
+Read2Cycles,51,
+Index1Cycles,8,
+Index2Cycles,8,
+[BCLConvert_Settings],,
+SoftwareVersion,4.2.11,
+[BCLConvert_Data],,
+Sample_ID,Index,Index2
+TEST1,AAAAAAAA,CCCCCCCC
+TEST2,GGGGGGGG,TTTTTTTT

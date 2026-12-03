@@ -18,6 +18,7 @@ nextflow run . -profile test_aviti -stub
 nextflow run . -profile test_nanopore -stub
 nextflow run . -profile test_pacbio -stub
 nextflow run . -profile test_publish -stub   # --instrument/--run route
+nextflow run . -profile test_fastq_only -stub   # NextSeq run kept as FASTQ + sample sheet only
 
 # Real run (GBI cluster: see below)
 nextflow run . -profile cluster --instrument illumina_nextseq_VH02427 --run <run folder>
@@ -199,6 +200,19 @@ Differences from that tool, forced by running under Nextflow rather than cron:
 
 The `RTAComplete.txt` + `CopyComplete.txt` completeness gate is kept — metrics
 from a partial run are misleading. Override with `--allow_incomplete`.
+
+A run with no `RunInfo.xml` or `InterOp/` is reported without the run-metrics
+section (a warning says so) instead of failing, as one without
+`Demultiplex_Stats.csv` is reported without the demultiplexing sections. This
+is for NextSeq runs kept only as FASTQ and sample sheet, such as the Jan–Jul
+2026 runs (gbi-data-platform-tracking#91):
+
+```bash
+nextflow run . --input <run> --platform illumina --fastq_dir <run> --allow_incomplete
+```
+
+Their `<run>_samplesheet.csv` takes RunId, flow cell, instrument and date from
+the folder name, and the read cycles from the sample sheet.
 
 ## Parameters
 

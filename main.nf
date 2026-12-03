@@ -254,9 +254,20 @@ workflow {
     // claiming first would leave qc/nf-seqc_session.txt behind, and refuse
     // the retry once the instrument has finished writing.
     def analysis = null
+    def run_metrics = false
     if ( platform == 'illumina' ) {
         def missing = [ 'RTAComplete.txt', 'CopyComplete.txt' ].findAll { m -> !file("${run_dir}/${m}").exists() }
         requireRunComplete( run_id, missing, flag( params.allow_incomplete ) )
+        // InterOp's run metrics need RunInfo.xml and InterOp/. A run kept
+        // only as its FASTQ and sample sheet has neither (the 71 NextSeq runs
+        // of Jan-Jul 2026, gbi-data-platform-tracking#91): report without the
+        // run-metrics section rather than fail, as for a run without
+        // Demultiplex_Stats.csv.
+        def no_interop = [ 'RunInfo.xml', 'InterOp' ].findAll { m -> !file("${run_dir}/${m}").exists() }
+        run_metrics = !no_interop
+        if ( !run_metrics ) {
+            log.warn "Run ${run_id} has no ${no_interop.join(' or ')}; the report will have no Illumina run metrics (%PF, occupancy, Q30, phasing)."
+        }
         if ( fastq_dir && params.illumina_analysis != null ) {
             log.warn "--illumina_analysis ${params.illumina_analysis} is ignored with --fastq_dir: the FASTQ and BCL Convert reports come from ${fastq_dir}."
         }
@@ -356,7 +367,7 @@ workflow {
     def check_reads = 10000       // reads scanned for modified-base tags per BAM
 
     if ( platform == 'illumina' ) {
-        ILLUMINA_QC( ch_run, fastq_dir, flag( params.include_undetermined ), max_undetermined )
+        ILLUMINA_QC( ch_run, fastq_dir, run_metrics, flag( params.include_undetermined ), max_undetermined )
         // The FASTQ are the instrument's, so copy them to make them publishable.
         COPY_READS( ILLUMINA_QC.out.reads.map { meta, fastqs -> tuple( meta, fastqs, fastqs.collect { f -> f.name } ) } )
         ch_files    = ILLUMINA_QC.out.files

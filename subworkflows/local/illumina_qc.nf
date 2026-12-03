@@ -127,6 +127,7 @@ workflow ILLUMINA_QC {
     take:
     ch_run               // channel: [ val(meta), path(run_dir) ]
     fastq_dir            // file or null: --fastq_dir, where the FASTQ live if not in the run dir
+    run_metrics          // boolean: the run has RunInfo.xml and InterOp/, so InterOp can be read
     include_undetermined // boolean: --include_undetermined
     max_undetermined     // number: --max_undetermined, % of reads
 
@@ -159,7 +160,9 @@ workflow ILLUMINA_QC {
     }
 
     FASTQC_FASTQC( ch_pairs.filter { meta, _r1, _r2 -> include_undetermined || !meta.undetermined } )
-    INTEROP_RUN_METRICS( ch_run )
+    // A run kept only as FASTQ + sample sheet has no InterOp: the process then
+    // gets no input and every output below is empty.
+    INTEROP_RUN_METRICS( run_metrics ? ch_run : channel.empty() )
 
     // flatMap, not map + filter: ch_run is a value channel, and filtering one
     // down to nothing never closes it, which leaves MULTIQC waiting forever on
@@ -183,8 +186,13 @@ workflow ILLUMINA_QC {
 
     // PhiX is usually spiked in without an index, so it lands in Undetermined;
     // its share (from InterOp) tells a spike-in apart from a sample-sheet problem.
+    // Without InterOp, combining with its empty output would drop the table:
+    // fall back to the PhiX sample's share, as when InterOp has no alignment.
+    ch_phix = run_metrics
+        ? INTEROP_RUN_METRICS.out.metrics.map { _meta, csv -> [ phixAligned( csv ) ] }
+        : channel.value( [ null ] )
     ch_demux_summary = ch_demux
-        .combine( INTEROP_RUN_METRICS.out.metrics.map { _meta, csv -> [ phixAligned( csv ) ] } )
+        .combine( ch_phix )
         .map { meta, demux, phix ->
             def with_phix = phix != null
                 ? withPhix( demux, phix, 'aligned to PhiX by the instrument (InterOp % Aligned), wherever it went: in Undetermined when PhiX has no index in the sample sheet' )
