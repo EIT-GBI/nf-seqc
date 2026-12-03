@@ -166,6 +166,34 @@ def parse_xml(path: Path):
         return None
 
 
+# <YYMMDD>_<instrument>_<run number>_<flow cell>, as NextSeq 1000/2000 name
+# their run folders (RunInfo.xml's Run Id).
+RUN_FOLDER = re.compile(r"(\d{2})(\d{2})(\d{2})_([A-Za-z0-9-]+)_(\d+)_([A-Za-z0-9-]+)")
+
+
+def run_from_folder(run_dir: Path) -> dict[str, str]:
+    """Run-level columns from the folder name alone, for a run kept without
+    RunInfo.xml (FASTQ and sample sheet only). Empty when the name is not a
+    run name. RunStartTime is the date only."""
+    match = RUN_FOLDER.fullmatch(run_dir.name)
+    if not match:
+        return {}
+    yy, mm, dd, instrument, _number, flowcell = match.groups()
+    return {
+        "RunId": run_dir.name,
+        "Flowcell": flowcell,
+        "InstrumentId": instrument,
+        "RunStartTime": f"20{yy}-{mm}-{dd}",
+    }
+
+
+def read_cycles(reads: dict[str, str]) -> str:
+    """ReadCycles from a v2 sheet's [Reads] section, in RunInfo.xml's order
+    (Read 1, Index 1, Index 2, Read 2), for a run without RunInfo.xml."""
+    keys = (("R", "Read1Cycles"), ("I", "Index1Cycles"), ("I", "Index2Cycles"), ("R", "Read2Cycles"))
+    return "-".join(f"{prefix}{reads[key]}" for prefix, key in keys if reads.get(key, "").isdigit())
+
+
 def run_info(run_dir: Path | None) -> dict[str, str]:
     # A sheet given on its own (no RunInfo.xml above it) still gets every
     # column, empty: the rows are sorted on RunId.
@@ -202,6 +230,10 @@ def extract_samples(sheet: Path, run_dir: Path | None) -> list[dict[str, str]]:
     header = as_keyvalues(sections.get("Header", []))
     cloud = {r.get("Sample_ID", ""): r for r in as_records(sections.get("Cloud_Data", []))}
     run = run_info(run_dir)
+    if run_dir is not None and not run.get("RunId"):
+        run.update(run_from_folder(run_dir))
+    if not run.get("ReadCycles"):
+        run["ReadCycles"] = read_cycles(as_keyvalues(sections.get("Reads", [])))
     if not run.get("ExperimentName"):
         run["ExperimentName"] = header.get("RunName", "") or header.get("Experiment Name", "")
     if not run.get("InstrumentType"):
@@ -247,7 +279,8 @@ def resolve_inputs(inputs: list[str], analysis: str | None = None) -> list[tuple
             if sheet is None:
                 print(f"WARNING: no sample sheet found in {p}", file=sys.stderr)
                 continue
-            run_dir = p if (p / "RunInfo.xml").is_file() else find_run_dir(sheet)
+            # A run folder kept without RunInfo.xml still names the run.
+            run_dir = p if (p / "RunInfo.xml").is_file() else (find_run_dir(sheet) or p)
         elif p.is_file():
             sheet, run_dir = p, find_run_dir(p)
         else:

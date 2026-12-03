@@ -107,11 +107,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One per platform, plus test_publish for the --instrument/--run route.
+        # One per platform, plus test_publish for the --instrument/--run route
+        # and test_fastq_only for a NextSeq run kept as FASTQ + sample sheet.
         # The fixtures under assets/test/ are marker files and zero-byte reads:
         # they exercise platform detection, sample discovery, channel wiring
         # and publishing, not the tools themselves.
-        profile: [test, test_aviti, test_nanopore, test_pacbio, test_publish]
+        profile: [test, test_aviti, test_nanopore, test_pacbio, test_publish, test_fastq_only]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -134,6 +135,7 @@ jobs:
           out=results_${{ matrix.profile }}
           case "${{ matrix.profile }}" in
             test)          want="illumina_run_multiqc_report.html TEST1_S1_L001_R1_001.fastq.gz qc/illumina_run.run_metrics.csv qc/TEST1_R1_fastqc.zip qc/TEST1_R1_fastqc.html Undetermined_S0_L001_R1_001.fastq.gz" ;;
+            test_fastq_only) want="illumina_fastq_only_multiqc_report.html illumina_fastq_only_samplesheet.csv TEST1_S1_R1_001.fastq.gz Undetermined_S0_R2_001.fastq.gz qc/TEST1_R1_fastqc.zip qc/TEST2_R2_fastqc.html" ;;
             test_aviti)    want="aviti_run_multiqc_report.html aviti_run_QC.html SAMPLE1_R1.fastq.gz qc/RunStats.json qc/IndexAssignment.csv qc/UnassignedSequences.csv qc/Bases2Fastq.log qc/SAMPLE1_R1_fastqc.html Unassigned_R1.fastq.gz" ;;
             test_nanopore) want="nanopore_run_multiqc_report.html sample_A.bam unclassified_PAW00001.bam qc/PAW00001.barcoding_summary.txt" ;;
             test_pacbio)   want="pacbio_run_multiqc_report.html sample_2.hifi_reads.bam sample_1_1_A01.hifi_reads.bam sample_1_1_A01.hifi_reads.bam.pbi unassigned_1_A01.hifi_reads.bam qc/pacbio_run_metrics_mqc.tsv" ;;
@@ -150,6 +152,10 @@ jobs:
           ! find "$out/qc" -name 'Undetermined*_fastqc*' -o -name 'Unassigned*_fastqc*' | grep -q . || { echo "::error::Undetermined/Unassigned reads were QC'd without --include_undetermined"; fail=1; }
           ! find "$out" -name 'PhiX_*' | grep -q . || { echo "::error::PhiX published as a sample"; fail=1; }
           test ! -e "$out/qc/aviti_run_QC.html" || { echo "::error::Element report is in qc/, not at the top"; fail=1; }
+          # No RunInfo.xml or InterOp: the run-metrics step is skipped, not failed
+          if [ "${{ matrix.profile }}" = test_fastq_only ] && find "$out" -name '*run_metrics*' | grep -q .; then
+            echo "::error::run metrics reported for a run without InterOp"; fail=1
+          fi
           if [ "${{ matrix.profile }}" = test_nanopore ] && find "$out" -name '*.fastq.gz' | grep -q .; then
             echo "::error::Nanopore published FASTQ; it delivers BAM only"; fail=1
           fi
