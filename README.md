@@ -135,6 +135,9 @@ too. `-profile cluster` binds `/mnt/instrument-prep-zone` and
 that. Add folders for every task with `--container_binds` (below), on the
 command line or in `-params-file`: a `-c` config cannot set it, and setting
 `apptainer.runOptions` there would replace `--contain` and the `/tmp` binds.
+Containers also get `CUDA_VISIBLE_DEVICES` from SLURM (`envWhitelist`), which
+is what keeps each dorado task to the one GPU it asked for: without it, dorado
+uses every GPU on the node.
 
 A bare `-resume` picks up the **most recent** run launched from that directory,
 whatever run it was. If you have launched another run from the same clone
