@@ -211,10 +211,9 @@ jobs:
 
       # A re-run of BCL Convert (nf-seqc#38): the same run, now with
       # Analysis/2, in a mock prep zone made here. A run with several analyses
-      # needs --illumina_analysis; Analysis_2 must be refused while the first
-      # delivery is still at the top of the run folder, and published into
-      # <run>/Analysis_2/ once it has been moved to Analysis_1/ (Prefect's job
-      # in production). After that the run folder takes no top-level delivery.
+      # needs --illumina_analysis; Analysis/2 is published beside the first
+      # delivery, in <run>_2/, and the first delivery at <run>/ is left as it
+      # was.
       - name: Stub run (re-run of BCL Convert)
         if: matrix.profile == 'test_publish'
         run: |
@@ -223,7 +222,9 @@ jobs:
           mkdir -p "$(dirname "$run")"
           cp -RL assets/test/illumina_run "$run"
           cp -R "$run/Analysis/1" "$run/Analysis/2"
-          out=results-test-publish/illumina_nextseq_VH00000/2026/illumina_run
+          year=results-test-publish/illumina_nextseq_VH00000/2026
+          out=$year/illumina_run
+          before=$(cd "$out" && find . -type f | sort | xargs shasum)
           launch() { nextflow run . -profile test_publish -stub-run --overwrite false --prep_root prep_reanalysis "$@"; }
           # refused LOG MESSAGE ARGS...: the launch must fail, for that reason.
           refused() {
@@ -232,39 +233,32 @@ jobs:
             grep -qF "$msg" "$log" || { echo "::error::$log: refused, but not with: $msg"; cat "$log"; exit 1; }
           }
           refused unnamed.log 'Name the one to report on with --illumina_analysis'
-          refused unmoved.log 'still holds a delivery at its top level' --illumina_analysis 2
-          grep -q "Analysis_1/" unmoved.log || { echo "::error::the refusal does not name Analysis_1"; cat unmoved.log; exit 1; }
-          refused mismatch.log 'but this launch reports on Analysis/2' --illumina_analysis 2 --outdir "$out/Analysis_3"
-          refused flat.log 'so each is published into its own Analysis_<n>/ folder' --illumina_analysis 2 --outdir "$out"
-          mkdir "$out/Analysis_1"
-          find "$out" -mindepth 1 -maxdepth 1 ! -name Analysis_1 -exec mv {} "$out/Analysis_1/" \;
+          refused flat.log 'is not where Analysis/2 of illumina_run is published' --illumina_analysis 2 --outdir "$out"
+          refused other.log 'is not where Analysis/2 of illumina_run is published' --illumina_analysis 2 --outdir "${out}_3"
           # 02 for the instrument's Analysis/2: matched by value, and the
-          # folder keeps the instrument's name, Analysis_2.
+          # folder keeps the instrument's name, <run>_2.
           launch --illumina_analysis 02
           for f in illumina_run_multiqc_report.html qc/nf-seqc_session.txt \
                    TEST1_S1_L001_R1_001.fastq.gz TEST1_S1_L001_R2_001.fastq.gz; do
-            test -f "$out/Analysis_2/$f" || { echo "::error::missing $out/Analysis_2/$f"; ls -R "$out"; exit 1; }
+            test -f "${out}_2/$f" || { echo "::error::missing ${out}_2/$f"; ls -R "$year"; exit 1; }
           done
-          test "$(cat "$out/Analysis_2/qc/nf-seqc_analysis.txt")" = 2 || { echo "::error::Analysis_2/qc/nf-seqc_analysis.txt does not say 2"; exit 1; }
-          extra=$(find "$out" -mindepth 1 -maxdepth 1 ! -name 'Analysis_[12]')
-          test -z "$extra" || { echo "::error::$out has more than the two analysis folders: $extra"; exit 1; }
-          # The original one-analysis prep zone again, with --overwrite: it
-          # would publish at the top of a run folder split per analysis.
-          if nextflow run . -profile test_publish -stub-run --overwrite > top.log 2>&1; then
-            echo "::error::a top-level delivery was published beside Analysis_1/ and Analysis_2/"; exit 1
-          fi
-          grep -qF 'holds one delivery per analysis' top.log || { echo "::error::top-level launch refused, but not for the split folder"; cat top.log; exit 1; }
+          test "$(cat "${out}_2/qc/nf-seqc_analysis.txt")" = 2 || { echo "::error::${out}_2/qc/nf-seqc_analysis.txt does not say 2"; exit 1; }
+          after=$(cd "$out" && find . -type f | sort | xargs shasum)
+          test "$before" = "$after" || { echo "::error::the first delivery at $out changed"; diff <(echo "$before") <(echo "$after") || true; exit 1; }
+          # Analysis/1 of the same run still goes to <run>/, which has it.
+          refused again.log 'already has results' --illumina_analysis 1
           # Folders named as the instrument wrote them: a run whose analyses
-          # are Analysis/01 and Analysis/02 publishes Analysis_02, asked for as 2.
+          # are Analysis/01 and Analysis/02 publishes <run>_02, asked for as 2.
           padded=prep_padded/illumina_nextseq_VH00000/2026/illumina_padded
           mkdir -p "$(dirname "$padded")"
           cp -RL assets/test/illumina_run "$padded"
           mv "$padded/Analysis/1" "$padded/Analysis/01"
           cp -R "$padded/Analysis/01" "$padded/Analysis/02"
           nextflow run . -profile test_publish -stub-run --overwrite false --prep_root prep_padded --run illumina_padded --illumina_analysis 2
-          pout=results-test-publish/illumina_nextseq_VH00000/2026/illumina_padded/Analysis_02
-          test -f "$pout/TEST1_S1_L001_R1_001.fastq.gz" || { echo "::error::missing $pout/TEST1_S1_L001_R1_001.fastq.gz"; ls -R results-test-publish/illumina_nextseq_VH00000/2026/illumina_padded; exit 1; }
+          pout=$year/illumina_padded_02
+          test -f "$pout/TEST1_S1_L001_R1_001.fastq.gz" || { echo "::error::missing $pout/TEST1_S1_L001_R1_001.fastq.gz"; ls -R "$year"; exit 1; }
           test "$(cat "$pout/qc/nf-seqc_analysis.txt")" = 02 || { echo "::error::$pout/qc/nf-seqc_analysis.txt does not say 02"; exit 1; }
+          test ! -e "$year/illumina_padded" || { echo "::error::Analysis/02 was published at illumina_padded/ too"; exit 1; }
 
       - name: Upload logs on failure
         if: failure()
