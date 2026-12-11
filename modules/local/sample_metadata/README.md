@@ -44,6 +44,10 @@ Platform notes:
   (`[Data]`) sheets are both read. With several `Analysis/<n>` re-runs, the
   highest `<n>` wins. Before the on-instrument analysis has run, the sheet is the
   one in the run folder that `RunParameters.xml`'s `SampleSheetFilePath` names.
+  A run folder kept without `RunInfo.xml` (FASTQ and sample sheet only, like
+  the Jan–Jul 2026 NextSeq runs) still gets `RunId`, `Flowcell`, `InstrumentId`
+  and `RunStartTime` (date only) from its name, and `ReadCycles` from the
+  sheet's `[Reads]` section; the other run columns stay empty.
 - **AVITI.** A sample with several index pairs (PhiX has four) gives one row per
   pair, as in the manifest. `FilterMask` is shown because some runs set their
   own (e.g. R1-only), which makes runs hard to compare.
