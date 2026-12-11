@@ -24,6 +24,15 @@ table_sample_merge:
   "R1": "_R1"
   "R2": "_R2"
 
+# MultiQC draws any table with more rows than max_table_rows (default 500) as
+# a violin plot only, which hides the per-sample values: a 768-sample AVITI run
+# (20261130_GBI-Elements_SEQEBA000032, nf-seqc#41) lost its General Statistics
+# table that way. Applies to every table (General Statistics, bases2fastq,
+# Demultiplexing). 2000 leaves room for 384-barcode long-read runs and
+# multi-lane Illumina runs. Per-sample values are also in the data folder's
+# multiqc_general_stats.txt (tab-separated), published under qc/.
+max_table_rows: 2000
+
 # Read counts as exact numbers rather than millions (MultiQC's default, which
 # showed small samples as "0.0M"; lab feedback 2026-11-16). Applies to every
 # module's read-count columns; FastQC's Seqs column is given whole numbers.
