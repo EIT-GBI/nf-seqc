@@ -111,6 +111,54 @@ def claimOutput( out, String session, boolean resuming, boolean overwrite, boole
     claim.text = "${session}\n"
 }
 
+// A run with several on-instrument analyses is published one analysis per
+// launch, into <run>/Analysis_<n>/, and a run with one at <run>/ itself
+// (nf-seqc#38): nextflow.config picks the folder unless --outdir is given, so
+// it is checked here whichever way it was named:
+//  - a run with several analyses must go to a folder named Analysis_<n>, n
+//    the analysis reported on (a Prefect --outdir that forgot it, or names
+//    another);
+//  - a folder that already holds Analysis_<n> folders is not published at its
+//    top level, even with --overwrite: that would mix the two layouts;
+//  - when a re-run of BCL Convert adds Analysis/2, the delivery already at
+//    <run>/ must first be moved into <run>/Analysis_<m>/ (Prefect's job, by
+//    hand until then), so Analysis_<n> is refused while its parent, the run's
+//    folder, has anything at the top level but Analysis_* folders. A parent
+//    not named after the run (a scratch --outdir) is not checked.
+// The analysis a delivery holds is recorded in qc/nf-seqc_analysis.txt, which
+// says where it goes when it is moved.
+def checkAnalysisFolder( out, analysis, int analyses, String run_name ) {
+    def name = out.name
+    def wanted = analysis != null ? "Analysis_${analysis}".toString() : null
+    if ( name ==~ /Analysis_\d+/ && wanted != null && name != wanted ) {
+        error "Output directory ${out} is for Analysis/${name.substring( 'Analysis_'.length() )}, but this launch reports on Analysis/${analysis}. Pass an --outdir ending in ${wanted}, or the matching --illumina_analysis."
+    }
+    if ( analyses > 1 && name != wanted ) {
+        error "Run ${run_name} has ${analyses} analyses, so each is published into its own Analysis_<n>/ folder, and ${out} is not ${wanted}. Pass an --outdir ending in ${run_name}/${wanted}, or leave --outdir out."
+    }
+    if ( !( name ==~ /Analysis_\d+/ ) ) {
+        def split = out.exists() ? out.listFiles().findAll { e -> e.isDirectory() && e.name ==~ /Analysis_\d+/ } : []
+        if ( split ) {
+            error "${out} holds one delivery per analysis (${split.collect { e -> e.name }.sort().join(', ')}), so nothing is published at its top level, even with --overwrite. Publish into one of those, or a new Analysis_<n>, with --illumina_analysis <n>."
+        }
+        return
+    }
+    def parent = out.parent
+    if ( parent.name != run_name || !parent.exists() ) {
+        return
+    }
+    def stray = parent.listFiles().findAll { e -> !e.name.startsWith('.') && !( e.isDirectory() && e.name ==~ /Analysis_\d+/ ) }
+    if ( stray ) {
+        def record = parent.resolve( 'qc/nf-seqc_analysis.txt' )
+        def where = record.exists()
+            ? "${parent}/Analysis_${record.text.trim()}/ (the analysis it holds, from ${record})"
+            : "${parent}/Analysis_<m>/, where <m> is the analysis it was made from (it records none: published before nf-seqc recorded it)"
+        def names = stray.collect { e -> e.name }.sort()
+        def listed = names.size() > 5 ? "${names.take( 5 ).join(', ')}, ... ${names.size()} in all" : names.join(', ')
+        error "${parent} still holds a delivery at its top level (${listed}). Move it into ${where} before publishing ${name}."
+    }
+}
+
 // Entries under a run directory matching a glob. `**/` requires at least one
 // directory level, so root-level files need their own pattern alongside it.
 // Kept as a named function rather than a closure: the Nextflow language server
@@ -158,27 +206,41 @@ def flag( value ) {
 // The on-instrument analysis an Illumina run is reported from: Analysis/<n>
 // holds one BCL Convert pass (FASTQ, Reports/, SampleSheet.csv), and a
 // re-analysis on the instrument adds Analysis/2, 3, ... beside it, each with a
-// full set of FASTQ. The latest is taken unless --illumina_analysis names one;
-// null for a run without Analysis/ (FASTQ elsewhere, or --fastq_dir).
-def illuminaAnalysis( run_dir, wanted ) {
-    def found = files("${run_dir}/Analysis/*", type: 'dir')
+// full set of FASTQ. A run with one is reported on that one; a run with
+// several needs --illumina_analysis: the latest may still be being written by
+// the instrument, so the launcher (Prefect) names an analysis it knows is
+// complete (nf-seqc#38). An analysis is its folder name as the instrument
+// wrote it ("2"; "02" would stay "02"), so the published Analysis_<n>/ and
+// qc/nf-seqc_analysis.txt match the instrument's folder exactly; the number
+// asked for is matched by value, so 2 and 02 both find either. null for a
+// run without Analysis/ (FASTQ elsewhere, or --fastq_dir).
+def illuminaAnalyses( run_dir ) {
+    return files("${run_dir}/Analysis/*", type: 'dir')
         .findAll { d -> d.name.isInteger() }
-        .collect { d -> d.name.toInteger() }
-        .sort()
+        .collect { d -> d.name }
+        .sort { a -> a.toInteger() }
+}
+
+def illuminaAnalysis( run_dir, wanted ) {
+    def found = illuminaAnalyses( run_dir )
     if ( wanted != null ) {
         def n = wanted.toString()
-        if ( !n.isInteger() || !( n.toInteger() in found ) ) {
+        def match = n.isInteger() ? found.findAll { a -> a.toInteger() == n.toInteger() } : []
+        if ( !match ) {
             error "--illumina_analysis ${n}: no Analysis/${n} in ${run_dir}${found ? " (it has ${found.collect { a -> "Analysis/${a}" }.join(', ')})" : ''}."
         }
-        return n.toInteger()
+        if ( match.size() > 1 ) {
+            error "--illumina_analysis ${n}: ${run_dir} has ${match.collect { a -> "Analysis/${a}" }.join(' and ')}, the same number twice; ask the sequencing team which one is meant."
+        }
+        return match.first()
     }
     if ( !found ) {
         return null
     }
     if ( found.size() > 1 ) {
-        log.warn "Run ${run_dir.name} has ${found.size()} analyses (${found.collect { a -> "Analysis/${a}" }.join(', ')}); reporting on the latest, Analysis/${found.last()}. Pick another with --illumina_analysis <n>."
+        error "Run ${run_dir.name} has ${found.size()} analyses (${found.collect { a -> "Analysis/${a}" }.join(', ')}). Name the one to report on with --illumina_analysis <n>; each is published into its own Analysis_<n>/ folder."
     }
-    return found.last()
+    return found.first()
 }
 
 // Refuse to report on a run the instrument has not finished writing (Illumina:
@@ -266,6 +328,7 @@ workflow {
     // claiming first would leave qc/nf-seqc_session.txt behind, and refuse
     // the retry once the instrument has finished writing.
     def analysis = null
+    def analyses = 0 // how many Analysis/<n> the run has (Illumina, without --fastq_dir)
     def run_metrics = false
     if ( platform == 'illumina' ) {
         def missing = [ 'RTAComplete.txt', 'CopyComplete.txt' ].findAll { m -> !file("${run_dir}/${m}").exists() }
@@ -284,6 +347,7 @@ workflow {
             log.warn "--illumina_analysis ${params.illumina_analysis} is ignored with --fastq_dir: the FASTQ and BCL Convert reports come from ${fastq_dir}."
         }
         analysis = fastq_dir ? null : illuminaAnalysis( run_dir, params.illumina_analysis )
+        analyses = fastq_dir ? 0 : illuminaAnalyses( run_dir ).size()
         // Checked here too (ILLUMINA_QC repeats it): failing inside the
         // subworkflow would leave the output directory claimed.
         def fastq_root = fastq_dir ?: ( analysis != null ? run_dir.resolve( "Analysis/${analysis}" ) : run_dir )
@@ -362,7 +426,13 @@ workflow {
         error "--run_manifest is for AVITI runs; run ${run_id} looks like ${platform}."
     }
 
+    checkAnalysisFolder( workflow.outputDir, analysis, analyses, run_dir.name )
     claimOutput( workflow.outputDir, workflow.sessionId.toString(), workflow.resume, flag( params.overwrite ), by_name )
+    // claimOutput made qc/. Which Analysis_<m> this delivery belongs in, if
+    // it is ever moved down a level (see checkAnalysisFolder()).
+    if ( analysis != null ) {
+        workflow.outputDir.resolve( 'qc/nf-seqc_analysis.txt' ).text = "${analysis}\n"
+    }
     log.info "nf-seqc: publishing to ${workflow.outputDir}"
 
     ch_run = channel.value( tuple( [ id: run_id, run: run_id, platform: platform, analysis: analysis ], run_dir ) )
