@@ -84,6 +84,21 @@ else is in `qc/`:
   or `--overwrite` is given. Two launches of the same run at once: only one
   gets past the start. `--overwrite` writes over files of the same name; it
   does not remove files from an earlier run.
+- **A NextSeq run with several analyses** (a re-run of BCL Convert on the
+  instrument adds `Analysis/2`, `3`, … beside `Analysis/1`) keeps every
+  version: each analysis is published by its own launch, named with
+  `--illumina_analysis <n>` (required on such a run, so a half-written
+  analysis is never picked by default), into `<run>/Analysis_<n>/`. A run
+  with one analysis is published at `<run>/` itself (sequencing team,
+  nf-seqc#38). So when `Analysis/2` appears, the delivery already at the top
+  of `<run>/` must first be moved into `<run>/Analysis_<m>/`, where `<m>` is
+  in its `qc/nf-seqc_analysis.txt`; until then the launch stops, naming the
+  folder to move it to. The move is to be done by the Prefect flow
+  (nf-seqc#38); until it does, move it by hand. The same checks apply to an
+  `--outdir`: on a run with several analyses it must end in `Analysis_<n>`
+  for the analysis reported on, and a run folder already split into
+  `Analysis_*` folders takes no delivery at its top level, even with
+  `--overwrite`.
 - Results are **copied**, since the destination is another filesystem from
   `work/`. Illumina FASTQ and Revio HiFi BAM (with `.pbi`) are copied into a
   task first (`COPY_READS`), because only task outputs can be published, so
@@ -242,7 +257,7 @@ the folder name, and the read cycles from the sample sheet.
 | `--platform` | auto-detect | force a platform |
 | `--run_id` | run dir name | overrides the run label |
 | `--fastq_dir` | — | Illumina: FASTQ live outside the run folder |
-| `--illumina_analysis` | latest | Illumina: report on `Analysis/<n>`. A re-analysis on the instrument adds `Analysis/2`, `3`, … beside `Analysis/1`, each with its own FASTQ; by default the latest is used (with a warning naming the others). To publish a later re-analysis of a run already delivered, run again with `--overwrite`: files of samples that are no longer in the analysis stay, so clear the old folder first if that matters. A `-resume` also picks the latest analysis again, so resume with the same `--illumina_analysis` |
+| `--illumina_analysis` | the only one | Illumina: report on `Analysis/<n>`. A re-analysis on the instrument adds `Analysis/2`, `3`, … beside `Analysis/1`, each with its own FASTQ. Required when the run has several (the latest may still be being written), and the analysis is then published into `<run>/Analysis_<n>/` (see above), so a later re-analysis never writes over an earlier one. `<n>` is matched by value (`2` or `02`), and the published folder keeps the instrument's own name for it |
 | `--pod5_dir` | — | Nanopore: POD5 live outside the run folder. Flow cell ids, the kit and sample-sheet aliases come from `final_summary_*.txt` and `sample_sheet_*.csv` beside each acquisition's POD5 folders, so keep MinKNOW's layout (copy them along); bare POD5 need `--barcode_kit` and are named after their folders, with no per-sample MinKNOW statistics. The run folder is still checked for `final_summary` |
 | `--barcode_kit` | — | Nanopore: barcoding kit (e.g. `SQK-RBK114-24`) when `final_summary` does not name one |
 | `--min_barcode_reads` | `100` | Nanopore: fewest reads for a barcode to be reported as a sample; reads of smaller barcodes count as unclassified, and their BAM is delivered as `unclassified_<flowcell>_<barcode>.bam` |
